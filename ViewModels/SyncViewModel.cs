@@ -205,7 +205,7 @@ public sealed partial class SyncViewModel : ObservableObject
         var localName = Path.GetFileName(local.TrimEnd('\\', '/'));
 
         // Sélecteur navigable du drive (+ case « créer un sous-dossier au même nom »).
-        var picker = new RemoteFolderPickerDialog(_ftp, _config.Current.FtpRootPath, localName);
+        var picker = new RemoteFolderPickerDialog(_ftp, _api, _config.Current.FtpRootPath, localName);
         App.SetOwner(picker);
         if (picker.ShowDialog() != true) return;
 

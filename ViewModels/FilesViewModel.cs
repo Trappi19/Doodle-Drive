@@ -989,15 +989,23 @@ public sealed partial class FilesViewModel : ObservableObject
 
         // Construit la file (les dossiers sont explorés récursivement). On n'active pas
         // IsBusy : la navigation reste libre pendant que la file se télécharge en fond.
+        // Chaque élément choisi est d'abord écrit sous un nom réservé « Nom.doodle » (dossier ou
+        // fichier), puis renommé seulement quand il est complet (FinalizeDownloadGroup).
         var newItems = new List<DownloadItemViewModel>();
+        var groups = new List<DownloadGroup>();
         try
         {
             foreach (var item in items)
             {
+                var group = new DownloadGroup(Path.Combine(dest, item.Name), item.IsDirectory);
+                // Reste d'un essai interrompu : on repart de zéro.
+                if (File.Exists(group.StagingPath)) File.Delete(group.StagingPath);
+                else if (Directory.Exists(group.StagingPath)) Directory.Delete(group.StagingPath, recursive: true);
+                groups.Add(group);
                 if (item.IsDirectory)
-                    await EnqueueDownloadDirectoryAsync(item.FullPath, Path.Combine(dest, item.Name), newItems);
+                    await EnqueueDownloadDirectoryAsync(item.FullPath, group.StagingPath, newItems, group);
                 else
-                    newItems.Add(new DownloadItemViewModel(item.FullPath, Path.Combine(dest, item.Name), item.Name));
+                    newItems.Add(new DownloadItemViewModel(item.FullPath, group.StagingPath, item.Name, group));
             }
         }
         catch (Exception ex)
@@ -1006,6 +1014,9 @@ public sealed partial class FilesViewModel : ObservableObject
             return;
         }
 
+        // Dossiers vides : rien à attendre, ils prennent leur nom tout de suite.
+        foreach (var g in groups.Where(g => g.Items.Count == 0)) FinalizeDownloadGroup(g);
+
         if (newItems.Count == 0) return;
         foreach (var it in newItems) Downloads.Add(it);
         IsDownloadPanelOpen = true;
@@ -1013,16 +1024,60 @@ public sealed partial class FilesViewModel : ObservableObject
         _ = ProcessDownloadQueueAsync();
     }
 
-    private async Task EnqueueDownloadDirectoryAsync(string remoteDir, string localDir, List<DownloadItemViewModel> sink)
+    private async Task EnqueueDownloadDirectoryAsync(string remoteDir, string localDir, List<DownloadItemViewModel> sink,
+        DownloadGroup? group = null)
     {
         Directory.CreateDirectory(localDir);
         var entries = await _ftp.ListAsync(remoteDir);
         foreach (var e in entries)
         {
             if (e.IsDirectory)
-                await EnqueueDownloadDirectoryAsync(e.FullPath, Path.Combine(localDir, e.Name), sink);
+                await EnqueueDownloadDirectoryAsync(e.FullPath, Path.Combine(localDir, e.Name), sink, group);
             else
-                sink.Add(new DownloadItemViewModel(e.FullPath, Path.Combine(localDir, e.Name), e.Name));
+                sink.Add(new DownloadItemViewModel(e.FullPath, Path.Combine(localDir, e.Name), e.Name, group));
+        }
+    }
+
+    /// <summary>
+    /// Élément complet : « Nom.doodle » prend son vrai nom (ou « Nom (2) » si le nom est déjà pris).
+    /// En cas d'échec, on garde « Nom.doodle » : visiblement incomplet, et relancer le téléchargement le remplace.
+    /// </summary>
+    private void FinalizeDownloadGroup(DownloadGroup g)
+    {
+        if (g.IsFinalized) return;
+        g.IsFinalized = true;
+        var name = Path.GetFileName(g.FinalPath);
+        if (g.HasFailures)
+        {
+            _notify.Warning("Téléchargement incomplet",
+                $"« {name} » est resté sous le nom « {name}{DownloadGroup.Extension} » (des fichiers ont échoué). Relancez le téléchargement pour le compléter.");
+            return;
+        }
+        try
+        {
+            var target = UniqueLocalPath(g.FinalPath, g.IsDirectory);
+            if (g.IsDirectory) Directory.Move(g.StagingPath, target);
+            else File.Move(g.StagingPath, target);
+            if (target != g.FinalPath)
+                _notify.Info("Nom déjà pris", $"« {name} » existait déjà : enregistré sous « {Path.GetFileName(target)} ».");
+        }
+        catch (Exception ex)
+        {
+            _notify.Error("Renommage impossible", $"{name}{DownloadGroup.Extension} : {ex.Message}");
+        }
+    }
+
+    /// <summary>« Nom », sinon « Nom (2) », « Nom (3) »… (avant l'extension pour un fichier).</summary>
+    private static string UniqueLocalPath(string path, bool isDirectory)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path)) return path;
+        var dir = Path.GetDirectoryName(path)!;
+        var stem = isDirectory ? Path.GetFileName(path) : Path.GetFileNameWithoutExtension(path);
+        var ext = isDirectory ? string.Empty : Path.GetExtension(path);
+        for (var i = 2; ; i++)
+        {
+            var candidate = Path.Combine(dir, $"{stem} ({i}){ext}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
         }
     }
 
@@ -1051,6 +1106,8 @@ public sealed partial class FilesViewModel : ObservableObject
                     item.ErrorMessage = ex.Message;
                     item.Status = DownloadStatus.Failed;
                 }
+
+                if (item.Group is { IsFinalized: false, IsFinished: true } g) FinalizeDownloadGroup(g);
             }
 
             var done = Downloads.Count(d => d.Status == DownloadStatus.Completed);

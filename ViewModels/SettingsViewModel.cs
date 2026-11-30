@@ -16,10 +16,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly NotificationService _notify;
     private readonly Session _session;
     private readonly DialogService _dialogs;
+    private readonly ApiClient _api;
 
     public SettingsViewModel(AppConfigService configService, NotificationService notify,
-        Session session, DialogService dialogs)
+        Session session, DialogService dialogs, ApiClient api)
     {
+        _api = api;
         _configService = configService;
         _notify = notify;
         _session = session;
@@ -36,6 +38,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         ResetConnectionCommand = new RelayCommand(ResetConnection);
         CheckUpdatesCommand = new RelayCommand(() => CheckUpdatesRequested?.Invoke());
         CopyWebDavCommand = new RelayCommand(CopyWebDav);
+        ChangeAvatarCommand = new AsyncRelayCommand(ChangeAvatarAsync);
+        RemoveAvatarCommand = new AsyncRelayCommand(RemoveAvatarAsync, () => _session.Avatar is not null);
+        ChangeUsernameCommand = new AsyncRelayCommand(ChangeUsernameAsync);
+        ChangePasswordCommand = new AsyncRelayCommand(ChangePasswordAsync);
+        _session.Changed += () => App.Dispatch(() =>
+        {
+            OnPropertyChanged(nameof(Avatar));
+            OnPropertyChanged(nameof(HasAvatar));
+            OnPropertyChanged(nameof(Initials));
+            OnPropertyChanged(nameof(CurrentUsername));
+            RemoveAvatarCommand.NotifyCanExecuteChanged();
+        });
         MapDriveCommand = new RelayCommand(MapDrive);
     }
 
@@ -52,6 +66,100 @@ public sealed partial class SettingsViewModel : ObservableObject
     public RelayCommand ResetConnectionCommand { get; }
     public RelayCommand CheckUpdatesCommand { get; }
     public RelayCommand CopyWebDavCommand { get; }
+
+    // ----- Mon compte -----
+    public AsyncRelayCommand ChangeAvatarCommand { get; }
+    public AsyncRelayCommand RemoveAvatarCommand { get; }
+    public AsyncRelayCommand ChangeUsernameCommand { get; }
+    public AsyncRelayCommand ChangePasswordCommand { get; }
+
+    public System.Windows.Media.Imaging.BitmapSource? Avatar => _session.Avatar;
+    public bool HasAvatar => Avatar is not null;
+    public string Initials => string.IsNullOrEmpty(_session.UserName) ? "?" : _session.UserName[..1].ToUpperInvariant();
+    public string CurrentUsername => _session.UserName;
+
+    [ObservableProperty] private string _newUsername = string.Empty;
+    [ObservableProperty] private string _usernameCurrentPassword = string.Empty;
+    [ObservableProperty] private string _currentPassword = string.Empty;
+    [ObservableProperty] private string _newPassword = string.Empty;
+    [ObservableProperty] private string _confirmPassword = string.Empty;
+    [ObservableProperty] private bool _isAccountBusy;
+
+    private async Task ChangeAvatarAsync()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choisir une photo de profil",
+            Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff|Tous les fichiers|*.*"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        IsAccountBusy = true;
+        try
+        {
+            byte[] png;
+            try { png = await Task.Run(() => AvatarImage.PrepareFromFile(dlg.FileName)); }
+            catch { _notify.Error("Image illisible", "Choisissez une image JPG, PNG, GIF ou BMP."); return; }
+            await _api.UploadAvatarAsync(png);
+            _session.SetAvatar(AvatarImage.FromPng(png));
+            _notify.Success("Photo de profil mise à jour");
+        }
+        catch (Exception ex) { _notify.Error("Envoi de la photo impossible", ex.Message); }
+        finally { IsAccountBusy = false; }
+    }
+
+    private async Task RemoveAvatarAsync()
+    {
+        try
+        {
+            await _api.DeleteAvatarAsync();
+            _session.SetAvatar(null);
+            _notify.Success("Photo de profil retirée");
+        }
+        catch (Exception ex) { _notify.Error("Suppression impossible", ex.Message); }
+    }
+
+    private async Task ChangeUsernameAsync()
+    {
+        var name = NewUsername.Trim();
+        if (name.Length == 0) { _notify.Warning("Identifiant", "Saisissez le nouvel identifiant."); return; }
+        if (UsernameCurrentPassword.Length == 0) { _notify.Warning("Identifiant", "Saisissez votre mot de passe actuel pour confirmer."); return; }
+
+        IsAccountBusy = true;
+        try
+        {
+            var applied = await _api.ChangeUsernameAsync(UsernameCurrentPassword, name);
+            _session.SetUsername(applied);
+            var c = _configService.Current;
+            if (c.RememberMe) { c.RememberedUsername = applied; _configService.Save(c); }
+            NewUsername = string.Empty;
+            UsernameCurrentPassword = string.Empty;
+            _notify.Success("Identifiant modifié", $"Connectez-vous désormais avec « {applied} ».");
+        }
+        catch (Exception ex) { _notify.Error("Changement d'identifiant impossible", ex.Message); }
+        finally { IsAccountBusy = false; }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        if (CurrentPassword.Length == 0 || NewPassword.Length == 0)
+        { _notify.Warning("Mot de passe", "Remplissez le mot de passe actuel et le nouveau."); return; }
+        if (NewPassword.Length < 6) { _notify.Warning("Mot de passe", "Le nouveau mot de passe doit faire au moins 6 caractères."); return; }
+        if (NewPassword != ConfirmPassword) { _notify.Warning("Mot de passe", "La confirmation ne correspond pas au nouveau mot de passe."); return; }
+
+        IsAccountBusy = true;
+        try
+        {
+            await _api.ChangePasswordAsync(CurrentPassword, NewPassword);
+            // Nouveau jeton : on le garde pour la connexion automatique (l'ancien n'est plus valable).
+            var c = _configService.Current;
+            if (c.RememberMe && !string.IsNullOrEmpty(c.ApiToken)) { c.ApiToken = _api.Token ?? string.Empty; _configService.Save(c); }
+            CurrentPassword = NewPassword = ConfirmPassword = string.Empty;
+            _notify.Success("Mot de passe modifié", "Vos autres appareils devront se reconnecter.");
+        }
+        catch (Exception ex) { _notify.Error("Changement de mot de passe impossible", ex.Message); }
+        finally { IsAccountBusy = false; }
+    }
     public RelayCommand MapDriveCommand { get; }
 
     /// <summary>

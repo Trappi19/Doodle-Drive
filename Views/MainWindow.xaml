@@ -16,6 +16,9 @@
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
                  Icon="pack://application:,,,/assets/icon.ico">
+    <ui:FluentWindow.InputBindings>
+        <KeyBinding Key="F5" Command="{Binding RefreshPageCommand}" />
+    </ui:FluentWindow.InputBindings>
 
     <ui:FluentWindow.Resources>
         <Style x:Key="NavButton" TargetType="Button">
@@ -184,11 +187,16 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="38" Height="38" CornerRadius="19"
-                                    Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                <TextBlock Text="{Binding Initials}" Foreground="White"
+                            <Grid Grid.Column="0" Width="38" Height="38">
+                                <Ellipse Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <TextBlock Text="{Binding Initials}" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
                                            FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
+                                <Ellipse Visibility="{Binding HasAvatar, Converter={StaticResource BoolToVis}}">
+                                    <Ellipse.Fill>
+                                        <ImageBrush ImageSource="{Binding Avatar}" Stretch="UniformToFill" />
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                            </Grid>
                             <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding UserName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="{Binding RoleLabel}" FontSize="11" Opacity="0.7" />

@@ -24,6 +24,93 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel MaxWidth="720" HorizontalAlignment="Left">
 
+                <!-- Mon compte -->
+                <Border CornerRadius="10" Padding="18" Margin="0,0,0,14"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel>
+                        <TextBlock Text="Mon compte" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+                        <!-- Photo de profil -->
+                        <StackPanel Orientation="Horizontal">
+                            <Grid Width="72" Height="72">
+                                <Ellipse Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <TextBlock Text="{Binding Initials}" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" FontSize="28" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Ellipse Visibility="{Binding HasAvatar, Converter={StaticResource BoolToVis}}">
+                                    <Ellipse.Fill>
+                                        <ImageBrush ImageSource="{Binding Avatar}" Stretch="UniformToFill" />
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                            </Grid>
+                            <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CurrentUsername}" FontSize="15" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <ui:Button Command="{Binding ChangeAvatarCommand}" Appearance="Secondary" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource GlyphText}" Text="&#xE722;" FontSize="14" Margin="0,0,6,0" />
+                                            <TextBlock Text="Changer la photo…" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                    <ui:Button Command="{Binding RemoveAvatarCommand}" Appearance="Secondary" Content="Retirer" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Identifiant -->
+                        <TextBlock Text="Changer d'identifiant" FontWeight="SemiBold" Margin="0,18,0,6" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox Grid.Column="0" MinHeight="36" PlaceholderText="Nouvel identifiant"
+                                        Text="{Binding NewUsername, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <ui:PasswordBox Grid.Column="2" MinHeight="36" PlaceholderText="Mot de passe actuel"
+                                            Password="{Binding UsernameCurrentPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <ui:Button Grid.Column="4" Content="Modifier" Appearance="Secondary"
+                                       Command="{Binding ChangeUsernameCommand}" />
+                        </Grid>
+
+                        <!-- Mot de passe -->
+                        <TextBlock Text="Changer de mot de passe" FontWeight="SemiBold" Margin="0,18,0,6" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Actuel" FontSize="12" Opacity="0.7" Margin="0,0,0,4" />
+                                <PasswordBox MinHeight="36" h:PasswordHelper.BindPassword="True"
+                                             h:PasswordHelper.BoundPassword="{Binding CurrentPassword, Mode=TwoWay}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Nouveau (6 caractères min.)" FontSize="12" Opacity="0.7" Margin="0,0,0,4" />
+                                <PasswordBox MinHeight="36" h:PasswordHelper.BindPassword="True"
+                                             h:PasswordHelper.BoundPassword="{Binding NewPassword, Mode=TwoWay}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="Confirmation" FontSize="12" Opacity="0.7" Margin="0,0,0,4" />
+                                <PasswordBox MinHeight="36" h:PasswordHelper.BindPassword="True"
+                                             h:PasswordHelper.BoundPassword="{Binding ConfirmPassword, Mode=TwoWay}" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <ui:Button Content="Changer le mot de passe" Appearance="Primary"
+                                       Command="{Binding ChangePasswordCommand}" />
+                            <ui:ProgressRing IsIndeterminate="True" Width="18" Height="18" Margin="12,0,0,0"
+                                             Visibility="{Binding IsAccountBusy, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                        <TextBlock Text="Vos autres appareils (et la connexion automatique ailleurs) devront se reconnecter avec le nouveau mot de passe."
+                                   FontSize="11" Opacity="0.55" Margin="0,6,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
                 <!-- Apparence -->
                 <Border CornerRadius="10" Padding="18" Margin="0,0,0,14"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">

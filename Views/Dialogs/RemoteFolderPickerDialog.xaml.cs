@@ -11,10 +11,10 @@ public partial class RemoteFolderPickerDialog : FluentWindow
 {
     private readonly RemoteFolderPickerViewModel _vm;
 
-    public RemoteFolderPickerDialog(FtpService ftp, string rootPath, string localFolderName)
+    public RemoteFolderPickerDialog(FtpService ftp, ApiClient api, string rootPath, string localFolderName)
     {
         InitializeComponent();
-        _vm = new RemoteFolderPickerViewModel(ftp, rootPath, localFolderName);
+        _vm = new RemoteFolderPickerViewModel(ftp, api, rootPath, localFolderName);
         DataContext = _vm;
         Loaded += async (_, _) => await _vm.LoadAsync();
     }
@@ -30,6 +30,7 @@ public partial class RemoteFolderPickerDialog : FluentWindow
 
     private void Ok_OnClick(object sender, RoutedEventArgs e)
     {
+        if (!_vm.CanChoose) return;
         DialogResult = true;
         Close();
     }

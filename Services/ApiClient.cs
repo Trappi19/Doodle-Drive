@@ -228,6 +228,42 @@ public sealed class ApiClient
     public Task<ApiUser> MeAsync(CancellationToken ct = default) =>
         SendJsonAsync<ApiUser>(HttpMethod.Get, "/api/me", ct: ct);
 
+    // ---------- Mon compte ----------
+    private sealed record TokenResult(string Token);
+    private sealed record UsernameResult(string Username);
+
+    /// <summary>Change le mot de passe ; le serveur renvoie un nouveau jeton (les autres appareils sont déconnectés).</summary>
+    public async Task ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken ct = default)
+    {
+        var r = await SendJsonAsync<TokenResult>(HttpMethod.Post, "/api/me/password", new { currentPassword, newPassword }, ct);
+        Token = r.Token;
+    }
+
+    public async Task<string> ChangeUsernameAsync(string currentPassword, string newUsername, CancellationToken ct = default) =>
+        (await SendJsonAsync<UsernameResult>(HttpMethod.Post, "/api/me/username", new { currentPassword, newUsername }, ct)).Username;
+
+    public async Task UploadAvatarAsync(byte[] png, CancellationToken ct = default)
+    {
+        using var req = Request(HttpMethod.Post, "/api/me/avatar");
+        req.Content = new ByteArrayContent(png);
+        req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        using var res = await _http.SendAsync(req, ct);
+        await EnsureOkAsync(res);
+    }
+
+    public Task DeleteAvatarAsync(CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/api/me/avatar/delete", ct: ct);
+
+    /// <summary>Photo de profil (PNG), ou null si l'utilisateur n'en a pas.</summary>
+    public async Task<byte[]?> GetAvatarAsync(int userId, CancellationToken ct = default)
+    {
+        using var req = Request(HttpMethod.Get, $"/api/users/{userId}/avatar");
+        using var res = await _http.SendAsync(req, ct);
+        if (res.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureOkAsync(res);
+        return await res.Content.ReadAsByteArrayAsync(ct);
+    }
+
     public void SignOut()
     {
         Token = null;

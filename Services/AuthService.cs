@@ -59,8 +59,6 @@ public sealed class AuthService
 
     public void SignOut() => _api.SignOut();
 
-    /// <summary>Hash BCrypt (encore utilisé par l'admin direct tant que sa migration API n'est pas faite).</summary>
-    public static string HashPassword(string password) => BCrypt.Net.BCrypt.HashPassword(password, workFactor: 11);
 
     private static User ToUser(ApiUser u) => new()
     {

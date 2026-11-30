@@ -16,7 +16,14 @@ public sealed partial class ShellViewModel : ObservableObject
 
         Files = new FilesViewModel(services.Database, services.Ftp, services.Thumbnails,
             services.Dialogs, services.Notifications, services.Session, services.Config);
-        Settings = new SettingsViewModel(services.Config, services.Notifications, services.Session, services.Dialogs);
+        Settings = new SettingsViewModel(services.Config, services.Notifications, services.Session, services.Dialogs, services.Api);
+        services.Session.Changed += () => App.Dispatch(() =>
+        {
+            OnPropertyChanged(nameof(UserName));
+            OnPropertyChanged(nameof(Initials));
+            OnPropertyChanged(nameof(Avatar));
+            OnPropertyChanged(nameof(HasAvatar));
+        });
         Settings.PreferDirectChanged += value =>
         {
             services.Api.PreferDirect = value;
@@ -87,6 +94,25 @@ public sealed partial class ShellViewModel : ObservableObject
     public string UserName => _services.Session.UserName;
     public string RoleLabel => IsAdmin ? "Administrateur" : "Utilisateur";
     public string Initials => string.IsNullOrEmpty(UserName) ? "?" : UserName[..1].ToUpperInvariant();
+    public System.Windows.Media.Imaging.BitmapSource? Avatar => _services.Session.Avatar;
+    public bool HasAvatar => Avatar is not null;
+
+    /// <summary>F5 : actualise la page affichée.</summary>
+    public AsyncRelayCommand RefreshPageCommand => _refreshPageCommand ??= new AsyncRelayCommand(RefreshPageAsync);
+    private AsyncRelayCommand? _refreshPageCommand;
+
+    private async Task RefreshPageAsync()
+    {
+        switch (CurrentPage)
+        {
+            case FilesViewModel f: if (f.RefreshCommand.CanExecute(null)) await f.RefreshCommand.ExecuteAsync(null); break;
+            case SharesViewModel sh: await sh.LoadAsync(); break;
+            case SyncViewModel sy: if (sy.RefreshCommand.CanExecute(null)) await sy.RefreshCommand.ExecuteAsync(null); break;
+            case TrashViewModel t: await t.LoadAsync(); break;
+            case AdminViewModel a: await a.LoadAsync(); break;
+        }
+        _ = RefreshStorageAsync();
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFilesActive))]
@@ -131,6 +157,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _ = RunUpdateFlowAsync(manual: false); // vérif mise à jour en arrière-plan
         StartAutoSync();
         StartBackgroundRefresh();
+        _ = LoadAvatarAsync();
     }
 
     private System.Windows.Threading.DispatcherTimer? _routeTimer;
@@ -152,6 +179,16 @@ public sealed partial class ShellViewModel : ObservableObject
         _storageTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
         _storageTimer.Tick += (_, _) => _ = RefreshStorageAsync();
         _storageTimer.Start();
+    }
+
+    private async Task LoadAvatarAsync()
+    {
+        try
+        {
+            var png = await _services.Api.GetAvatarAsync(_services.Session.UserId);
+            _services.Session.SetAvatar(png is null ? null : AvatarImage.FromPng(png));
+        }
+        catch { /* pas de photo : on garde l'initiale */ }
     }
 
     private async Task RefreshStorageAsync()

@@ -14,11 +14,15 @@
                  ExtendsContentIntoTitleBar="True"
                  WindowCornerPreference="Round"
                  ResizeMode="CanResize">
+    <ui:FluentWindow.Resources>
+        <vm:ReadOnlyAccessToVisibilityConverter x:Key="ReadOnlyToVis" />
+    </ui:FluentWindow.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -37,6 +41,7 @@
                     <TreeView.ItemContainerStyle>
                         <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
                             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
                         </Style>
                     </TreeView.ItemContainerStyle>
                     <TreeView.Resources>
@@ -44,11 +49,21 @@
                             <StackPanel Orientation="Horizontal" Margin="2">
                                 <TextBlock Style="{StaticResource GlyphText}" Text="&#xE8B7;" FontSize="15"
                                            Foreground="{StaticResource KindFolderBrush}" Margin="0,0,8,0" />
-                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip="{Binding FtpPath}" />
+                                <TextBlock Style="{StaticResource GlyphText}" Text="&#xE72E;" FontSize="11" Opacity="0.55"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="Lecture seule">
+                                    <TextBlock.Visibility>
+                                        <Binding Path="AccessLevel" Converter="{StaticResource ReadOnlyToVis}" />
+                                    </TextBlock.Visibility>
+                                </TextBlock>
                             </StackPanel>
                         </HierarchicalDataTemplate>
                     </TreeView.Resources>
                 </TreeView>
+
+                <TextBlock Text="{Binding LoadError}" TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" MaxWidth="340"
+                           Visibility="{Binding LoadError, Converter={StaticResource StringToVis}}" />
 
                 <ui:ProgressRing IsIndeterminate="True" Width="34" Height="34"
                                  HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -64,9 +79,13 @@
             </TextBlock>
         </CheckBox>
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="18,16,18,16">
+        <TextBlock Grid.Row="4" Margin="18,10,18,0" FontSize="12" Opacity="0.65" TextWrapping="Wrap"
+                   Text="{Binding SelectionHint}" />
+
+        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="18,14,18,16">
             <ui:Button Content="Annuler" MinWidth="90" Margin="0,0,8,0" Click="Cancel_OnClick" />
-            <ui:Button Content="Choisir" Appearance="Primary" MinWidth="90" Click="Ok_OnClick" />
+            <ui:Button Content="Choisir" Appearance="Primary" MinWidth="90" Click="Ok_OnClick"
+                       IsEnabled="{Binding CanChoose}" />
         </StackPanel>
     </Grid>
 </ui:FluentWindow>

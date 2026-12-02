@@ -2,18 +2,34 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace DoodleDrive.ViewModels;
 
-public enum DownloadStatus { Pending, Downloading, Completed, Failed, Canceled }
+public enum DownloadStatus { Pending, Downloading, Paused, Completed, Failed, Canceled }
 
 /// <summary>Un fichier dans la file d'attente de téléchargement, avec sa progression.</summary>
 public sealed partial class DownloadItemViewModel : ObservableObject
 {
-    public DownloadItemViewModel(string remotePath, string localPath, string displayName, DownloadGroup? group = null)
+    public DownloadItemViewModel(string remotePath, string localPath, string displayName, DownloadGroup? group = null, long size = 0)
     {
         RemotePath = remotePath;
         LocalPath = localPath;
         FileName = displayName;
         Group = group;
+        Size = size;
         group?.Items.Add(this);
+    }
+
+    /// <summary>Taille attendue (octets) : sert à la progression globale.</summary>
+    public long Size { get; }
+
+    /// <summary>Lot de transferts auquel appartient l'élément (progression globale « 3/5 »).</summary>
+    public int Batch { get; set; }
+
+    /// <summary>Jeton d'annulation du téléchargement en cours (recréé à chaque reprise).</summary>
+    public CancellationTokenSource Cts { get; private set; } = new();
+
+    public void ResetCts()
+    {
+        Cts.Dispose();
+        Cts = new CancellationTokenSource();
     }
 
     public string RemotePath { get; }
@@ -27,6 +43,9 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(StatusText))]
     [NotifyPropertyChangedFor(nameof(IsIndeterminate))]
     [NotifyPropertyChangedFor(nameof(IsActive))]
+    [NotifyPropertyChangedFor(nameof(CanPause))]
+    [NotifyPropertyChangedFor(nameof(CanResume))]
+    [NotifyPropertyChangedFor(nameof(CanCancel))]
     private DownloadStatus _status = DownloadStatus.Pending;
 
     [ObservableProperty]
@@ -35,13 +54,19 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     [ObservableProperty]
     private string? _errorMessage;
 
-    public bool IsActive => Status is DownloadStatus.Pending or DownloadStatus.Downloading;
+    /// <summary>Actif = à terminer (en cours, en attente ou en pause).</summary>
+    public bool IsActive => Status is DownloadStatus.Pending or DownloadStatus.Downloading or DownloadStatus.Paused;
+
+    public bool CanPause => Status is DownloadStatus.Pending or DownloadStatus.Downloading;
+    public bool CanResume => Status is DownloadStatus.Paused or DownloadStatus.Failed;
+    public bool CanCancel => Status is DownloadStatus.Pending or DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Failed;
     public bool IsIndeterminate => Status == DownloadStatus.Downloading && Progress <= 0;
 
     public string StatusText => Status switch
     {
         DownloadStatus.Pending => "En attente",
         DownloadStatus.Downloading => "Téléchargement…",
+        DownloadStatus.Paused => "En pause",
         DownloadStatus.Completed => "Terminé",
         DownloadStatus.Failed => ErrorMessage is null ? "Échec" : $"Échec : {ErrorMessage}",
         DownloadStatus.Canceled => "Annulé",
@@ -66,4 +91,5 @@ public sealed class DownloadGroup(string finalPath, bool isDirectory)
 
     public bool IsFinished => Items.All(i => !i.IsActive);
     public bool HasFailures => Items.Any(i => i.Status is DownloadStatus.Failed or DownloadStatus.Canceled);
+    public bool AllCanceled => Items.Count > 0 && Items.All(i => i.Status == DownloadStatus.Canceled);
 }

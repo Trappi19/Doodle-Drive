@@ -82,11 +82,16 @@ public sealed partial class FilesViewModel : ObservableObject
         CloseSearchCommand = new AsyncRelayCommand(CloseSearchAsync);
         CancelSearchCommand = new RelayCommand(CancelSearch);
         OpenLocationCommand = new AsyncRelayCommand<FileEntryViewModel?>(OpenLocationAsync);
-        SignalUploadPanelCommand = new RelayCommand(() => IsUploadPanelOpen = !IsUploadPanelOpen);
+        ToggleQueueCommand = new RelayCommand(() => IsQueueOpen = !IsQueueOpen);
+        ToggleQueueFullScreenCommand = new RelayCommand(() => IsQueueFullScreen = !IsQueueFullScreen);
+        ClearQueueCommand = new RelayCommand(ClearQueue);
+        CancelAllTransfersCommand = new RelayCommand(CancelAllTransfers);
+        PauseDownloadCommand = new RelayCommand<DownloadItemViewModel?>(PauseDownload);
+        ResumeDownloadCommand = new RelayCommand<DownloadItemViewModel?>(ResumeDownload);
+        CancelDownloadCommand = new RelayCommand<DownloadItemViewModel?>(CancelDownload);
         CancelUploadCommand = new RelayCommand<UploadItemViewModel?>(CancelUpload);
         PauseUploadCommand = new RelayCommand<UploadItemViewModel?>(PauseUpload);
         ResumeUploadCommand = new AsyncRelayCommand<UploadItemViewModel?>(ResumeUploadAsync);
-        SignalDownloadPanelCommand = new RelayCommand(() => IsDownloadPanelOpen = !IsDownloadPanelOpen);
         CancelOpenCommand = new RelayCommand(() => _openCts?.Cancel());
         ZoomInCommand = new RelayCommand(() => Zoom = Math.Min(MaxZoom, Zoom + 0.15));
         ZoomOutCommand = new RelayCommand(() => Zoom = Math.Max(MinZoom, Zoom - 0.15));
@@ -186,8 +191,135 @@ public sealed partial class FilesViewModel : ObservableObject
     [ObservableProperty] private bool _isSearchResults;
     [ObservableProperty] private string _searchResultsTitle = string.Empty;
     [ObservableProperty] private bool _canWidenSearch;
-    public RelayCommand SignalUploadPanelCommand { get; }
-    public RelayCommand SignalDownloadPanelCommand { get; }
+    public RelayCommand ToggleQueueCommand { get; }
+    public RelayCommand ToggleQueueFullScreenCommand { get; }
+    public RelayCommand ClearQueueCommand { get; }
+    public RelayCommand CancelAllTransfersCommand { get; }
+    public RelayCommand<DownloadItemViewModel?> PauseDownloadCommand { get; }
+    public RelayCommand<DownloadItemViewModel?> ResumeDownloadCommand { get; }
+    public RelayCommand<DownloadItemViewModel?> CancelDownloadCommand { get; }
+
+    // ----- Progression GLOBALE des transferts (indicateur compact quand la file est fermée) -----
+    private int _uploadBatch, _downloadBatch;
+    private System.Windows.Threading.DispatcherTimer? _transferTimer;
+
+    public bool HasActiveTransfers => HasActiveUploads || HasActiveDownloads;
+    public bool HasTransferHistory => Uploads.Count > 0 || Downloads.Count > 0;
+
+    /// <summary>« Envoi : 3/5 fichiers » (lot en cours).</summary>
+    public string UploadSummaryText => Summary(Uploads.Where(u => u.Batch == _uploadBatch && u.Status != UploadStatus.Canceled)
+        .Select(u => (u.Status == UploadStatus.Completed, u.Size, u.Progress)).ToList(), "Envoi", out _);
+    public double UploadSummaryPercent { get { Summary(Uploads.Where(u => u.Batch == _uploadBatch && u.Status != UploadStatus.Canceled)
+        .Select(u => (u.Status == UploadStatus.Completed, u.Size, u.Progress)).ToList(), "", out var pct); return pct; } }
+
+    public string DownloadSummaryText => Summary(Downloads.Where(d => d.Batch == _downloadBatch && d.Status != DownloadStatus.Canceled)
+        .Select(d => (d.Status == DownloadStatus.Completed, d.Size, d.Progress)).ToList(), "Téléchargement", out _);
+    public double DownloadSummaryPercent { get { Summary(Downloads.Where(d => d.Batch == _downloadBatch && d.Status != DownloadStatus.Canceled)
+        .Select(d => (d.Status == DownloadStatus.Completed, d.Size, d.Progress)).ToList(), "", out var pct); return pct; } }
+
+    /// <summary>Texte « Libellé : n/total fichiers — 70 % » ; pourcentage pondéré par la taille des fichiers.</summary>
+    private static string Summary(List<(bool Done, long Size, double Progress)> items, string label, out double percent)
+    {
+        var total = items.Count;
+        var done = items.Count(i => i.Done);
+        long bytes = items.Sum(i => Math.Max(i.Size, 1));
+        double sent = items.Sum(i => Math.Max(i.Size, 1) * (i.Done ? 100 : i.Progress) / 100.0);
+        percent = bytes > 0 ? Math.Min(100, sent * 100.0 / bytes) : 0;
+        return total == 0 ? string.Empty : $"{label} : {done}/{total} fichier{(total > 1 ? "s" : "")} — {percent:0} %";
+    }
+
+    private void RaiseTransferSummary()
+    {
+        OnPropertyChanged(nameof(HasActiveUploads));
+        OnPropertyChanged(nameof(HasActiveDownloads));
+        OnPropertyChanged(nameof(HasActiveTransfers));
+        OnPropertyChanged(nameof(HasTransferHistory));
+        OnPropertyChanged(nameof(UploadSummaryText));
+        OnPropertyChanged(nameof(UploadSummaryPercent));
+        OnPropertyChanged(nameof(DownloadSummaryText));
+        OnPropertyChanged(nameof(DownloadSummaryPercent));
+    }
+
+    /// <summary>Rafraîchit l'indicateur global ~3 fois par seconde tant qu'un transfert tourne.</summary>
+    private void EnsureTransferTimer()
+    {
+        if (_transferTimer is null)
+        {
+            _transferTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _transferTimer.Tick += (_, _) =>
+            {
+                RaiseTransferSummary();
+                if (!HasActiveTransfers) _transferTimer!.Stop();
+            };
+        }
+        _transferTimer.Start();
+        RaiseTransferSummary();
+    }
+
+    /// <summary>Nouveau lot si rien n'était en cours (la progression « 3/5 » repart de zéro).</summary>
+    private int NextUploadBatch() => HasActiveUploads ? _uploadBatch : ++_uploadBatch;
+    private int NextDownloadBatch() => HasActiveDownloads ? _downloadBatch : ++_downloadBatch;
+
+    /// <summary>« Vider » : retire de la file tout ce qui est terminé (réussi, échoué, annulé). Les transferts actifs restent.</summary>
+    private void ClearQueue()
+    {
+        for (var i = Uploads.Count - 1; i >= 0; i--)
+            if (!Uploads[i].IsActive) Uploads.RemoveAt(i);
+        for (var i = Downloads.Count - 1; i >= 0; i--)
+            if (!Downloads[i].IsActive) Downloads.RemoveAt(i);
+        RaiseTransferSummary();
+    }
+
+    private void CancelAllTransfers()
+    {
+        var active = Uploads.Count(u => u.IsActive) + Downloads.Count(d => d.IsActive);
+        if (active == 0) return;
+        if (!_dialogs.Confirm("Tout annuler", $"Annuler les {active} transfert(s) en cours ou en attente ?", "Tout annuler", destructive: true))
+            return;
+        foreach (var u in Uploads.Where(u => u.IsActive).ToList()) CancelUpload(u);
+        foreach (var d in Downloads.Where(d => d.IsActive).ToList()) CancelDownload(d);
+        RaiseTransferSummary();
+    }
+
+    // ----- Téléchargement : pause / reprise / annulation -----
+    private void PauseDownload(DownloadItemViewModel? item)
+    {
+        if (item is null || !item.CanPause) return;
+        item.Status = DownloadStatus.Paused;
+        item.Cts.Cancel(); // le fichier partiel est gardé : la reprise demandera seulement la suite
+    }
+
+    private void ResumeDownload(DownloadItemViewModel? item)
+    {
+        if (item is null || !item.CanResume) return;
+        item.ResetCts();
+        item.ErrorMessage = null;
+        item.Status = DownloadStatus.Pending;
+        if (item.Group is { IsFinalized: true } g && (Directory.Exists(g.StagingPath) || File.Exists(g.StagingPath)))
+            g.IsFinalized = false; // l'élément pourra prendre son vrai nom une fois complété
+        IsQueueOpen = true;
+        EnsureTransferTimer();
+        _ = ProcessDownloadQueueAsync();
+    }
+
+    private void CancelDownload(DownloadItemViewModel? item)
+    {
+        if (item is null || !item.CanCancel) return;
+        var wasRunning = item.Status == DownloadStatus.Downloading;
+        item.Status = DownloadStatus.Canceled;
+        item.Cts.Cancel();
+        if (!wasRunning)
+        {
+            TryDeleteFile(item.LocalPath);
+            if (item.Group is { IsFinalized: false, IsFinished: true } g) FinalizeDownloadGroup(g);
+        }
+        // En cours : la boucle de téléchargement supprime le fichier partiel à l'arrêt.
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { /* best-effort */ }
+    }
     public RelayCommand<UploadItemViewModel?> CancelUploadCommand { get; }
     public RelayCommand<UploadItemViewModel?> PauseUploadCommand { get; }
     public AsyncRelayCommand<UploadItemViewModel?> ResumeUploadCommand { get; }
@@ -209,8 +341,11 @@ public sealed partial class FilesViewModel : ObservableObject
     [ObservableProperty] private string _currentPath = "/";
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _isGridView;
-    [ObservableProperty] private bool _isUploadPanelOpen;
-    [ObservableProperty] private bool _isDownloadPanelOpen;
+    /// <summary>File « Transferts » (envois + téléchargements) affichée.</summary>
+    [ObservableProperty] private bool _isQueueOpen;
+
+    /// <summary>File « Transferts » en plein écran (masque la liste des fichiers).</summary>
+    [ObservableProperty] private bool _isQueueFullScreen;
 
     /// <summary>Vrai pendant un chargement annulable (prévisualisation / ouverture d'un fichier).</summary>
     [ObservableProperty] private bool _isLoadingContent;
@@ -1005,7 +1140,7 @@ public sealed partial class FilesViewModel : ObservableObject
                 if (item.IsDirectory)
                     await EnqueueDownloadDirectoryAsync(item.FullPath, group.StagingPath, newItems, group);
                 else
-                    newItems.Add(new DownloadItemViewModel(item.FullPath, group.StagingPath, item.Name, group));
+                    newItems.Add(new DownloadItemViewModel(item.FullPath, group.StagingPath, item.Name, group, item.Size));
             }
         }
         catch (Exception ex)
@@ -1018,9 +1153,10 @@ public sealed partial class FilesViewModel : ObservableObject
         foreach (var g in groups.Where(g => g.Items.Count == 0)) FinalizeDownloadGroup(g);
 
         if (newItems.Count == 0) return;
-        foreach (var it in newItems) Downloads.Add(it);
-        IsDownloadPanelOpen = true;
-        OnPropertyChanged(nameof(HasActiveDownloads));
+        var batch = NextDownloadBatch();
+        foreach (var it in newItems) { it.Batch = batch; Downloads.Add(it); }
+        IsQueueOpen = true;
+        EnsureTransferTimer();
         _ = ProcessDownloadQueueAsync();
     }
 
@@ -1034,7 +1170,7 @@ public sealed partial class FilesViewModel : ObservableObject
             if (e.IsDirectory)
                 await EnqueueDownloadDirectoryAsync(e.FullPath, Path.Combine(localDir, e.Name), sink, group);
             else
-                sink.Add(new DownloadItemViewModel(e.FullPath, Path.Combine(localDir, e.Name), e.Name, group));
+                sink.Add(new DownloadItemViewModel(e.FullPath, Path.Combine(localDir, e.Name), e.Name, group, e.Size));
         }
     }
 
@@ -1047,6 +1183,16 @@ public sealed partial class FilesViewModel : ObservableObject
         if (g.IsFinalized) return;
         g.IsFinalized = true;
         var name = Path.GetFileName(g.FinalPath);
+        if (g.AllCanceled)
+        {
+            try
+            {
+                if (Directory.Exists(g.StagingPath)) Directory.Delete(g.StagingPath, recursive: true);
+                else if (File.Exists(g.StagingPath)) File.Delete(g.StagingPath);
+            }
+            catch { /* best-effort */ }
+            return;
+        }
         if (g.HasFailures)
         {
             _notify.Warning("Téléchargement incomplet",
@@ -1094,12 +1240,18 @@ public sealed partial class FilesViewModel : ObservableObject
                 if (item is null) break;
 
                 item.Status = DownloadStatus.Downloading;
-                var progress = new Progress<double>(p => item.Progress = p);
+                var progress = new Progress<double>(p => { if (item.Status == DownloadStatus.Downloading) item.Progress = p; });
                 try
                 {
-                    var ok = await _ftp.DownloadAsync(item.RemotePath, item.LocalPath, progress);
+                    await _ftp.DownloadResumableAsync(item.RemotePath, item.LocalPath, progress, item.Cts.Token);
                     item.Progress = 100;
-                    item.Status = ok ? DownloadStatus.Completed : DownloadStatus.Failed;
+                    item.Status = DownloadStatus.Completed;
+                }
+                catch (OperationCanceledException)
+                {
+                    // Pause (fichier partiel gardé) ou annulation (fichier partiel supprimé).
+                    if (item.Status == DownloadStatus.Downloading) item.Status = DownloadStatus.Canceled;
+                    if (item.Status == DownloadStatus.Canceled) TryDeleteFile(item.LocalPath);
                 }
                 catch (Exception ex)
                 {
@@ -1110,10 +1262,15 @@ public sealed partial class FilesViewModel : ObservableObject
                 if (item.Group is { IsFinalized: false, IsFinished: true } g) FinalizeDownloadGroup(g);
             }
 
-            var done = Downloads.Count(d => d.Status == DownloadStatus.Completed);
-            var failed = Downloads.Count(d => d.Status == DownloadStatus.Failed);
-            if (failed == 0) _notify.Success("Téléchargement terminé", $"{done} fichier(s) enregistré(s).");
-            else _notify.Warning("Téléchargement terminé avec erreurs", $"{done} réussi(s), {failed} échoué(s).");
+            // Bilan du lot en cours (l'historique de la file n'est plus vidé à la fermeture).
+            var lot = Downloads.Where(d => d.Batch == _downloadBatch).ToList();
+            var done = lot.Count(d => d.Status == DownloadStatus.Completed);
+            var failed = lot.Count(d => d.Status == DownloadStatus.Failed);
+            if (!Downloads.Any(d => d.IsActive) && done + failed > 0)
+            {
+                if (failed == 0) _notify.Success("Téléchargement terminé", $"{done} fichier(s) enregistré(s).");
+                else _notify.Warning("Téléchargement terminé avec erreurs", $"{done} réussi(s), {failed} échoué(s).");
+            }
         }
         finally
         {
@@ -1315,8 +1472,10 @@ public sealed partial class FilesViewModel : ObservableObject
         }
 
         if (newItems.Count == 0) return;
-        foreach (var item in newItems) Uploads.Add(item);
-        IsUploadPanelOpen = true;
+        var batch = NextUploadBatch();
+        foreach (var item in newItems) { item.Batch = batch; Uploads.Add(item); }
+        IsQueueOpen = true;
+        EnsureTransferTimer();
         await ProcessUploadQueueAsync();
     }
 
@@ -1344,7 +1503,8 @@ public sealed partial class FilesViewModel : ObservableObject
         item.ResetCts();
         item.ErrorMessage = null;
         item.Status = UploadStatus.Pending;
-        IsUploadPanelOpen = true;
+        IsQueueOpen = true;
+        EnsureTransferTimer();
         await ProcessUploadQueueAsync();
     }
 
@@ -1405,8 +1565,9 @@ public sealed partial class FilesViewModel : ObservableObject
                     await NavigateToAsync(CurrentPath);
             }
 
-            var done = Uploads.Count(u => u.Status == UploadStatus.Completed);
-            var failed = Uploads.Count(u => u.Status == UploadStatus.Failed);
+            var lot = Uploads.Where(u => u.Batch == _uploadBatch).ToList();
+            var done = lot.Count(u => u.Status == UploadStatus.Completed);
+            var failed = lot.Count(u => u.Status == UploadStatus.Failed);
             var stillActive = Uploads.Any(u => u.IsActive); // pauses éventuelles restantes
             if (!stillActive && done + failed > 0)
             {
@@ -1555,21 +1716,9 @@ public sealed partial class FilesViewModel : ObservableObject
         return name.Replace('/', '_').Replace('\\', '_');
     }
 
-    // À la fermeture d'une file d'attente, on retire les éléments terminés (réussis/échoués/annulés)
-    // pour qu'elle ne gonfle pas indéfiniment ; les envois/téléchargements encore actifs sont gardés.
-    partial void OnIsUploadPanelOpenChanged(bool value)
+    partial void OnIsQueueOpenChanged(bool value)
     {
-        if (value) return;
-        for (var i = Uploads.Count - 1; i >= 0; i--)
-            if (!Uploads[i].IsActive) Uploads.RemoveAt(i);
-        OnPropertyChanged(nameof(HasActiveUploads));
-    }
-
-    partial void OnIsDownloadPanelOpenChanged(bool value)
-    {
-        if (value) return;
-        for (var i = Downloads.Count - 1; i >= 0; i--)
-            if (!Downloads[i].IsActive) Downloads.RemoveAt(i);
-        OnPropertyChanged(nameof(HasActiveDownloads));
+        if (!value) IsQueueFullScreen = false;
+        RaiseTransferSummary();
     }
 }

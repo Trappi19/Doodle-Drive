@@ -12,7 +12,14 @@ public sealed partial class UploadItemViewModel : ObservableObject
         LocalPath = localPath;
         RemotePath = remotePath;
         FileName = displayName;
+        try { Size = new System.IO.FileInfo(localPath).Length; } catch { Size = 0; }
     }
+
+    /// <summary>Taille du fichier (octets) : sert à la progression globale.</summary>
+    public long Size { get; }
+
+    /// <summary>Lot de transferts auquel appartient l'élément (progression globale « 3/5 »).</summary>
+    public int Batch { get; set; }
 
     public string LocalPath { get; }
     public string RemotePath { get; }

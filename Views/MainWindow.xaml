@@ -4,6 +4,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:vm="clr-namespace:DoodleDrive.ViewModels"
                  xmlns:svc="clr-namespace:DoodleDrive.Services"
+                 xmlns:h="clr-namespace:DoodleDrive.Helpers"
                  mc:Ignorable="d"
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -30,18 +31,56 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="8" Background="Transparent" Padding="12,0">
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </Border>
+                        <Grid Background="Transparent">
+                            <Border x:Name="HoverBg" CornerRadius="8" Opacity="0"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}" />
+                            <Border x:Name="SelBg" CornerRadius="8" Opacity="0"
+                                    Background="{DynamicResource AccentFillColorDefaultBrush}" />
+                            <ContentPresenter x:Name="Content" VerticalAlignment="Center" Margin="12,0">
+                                <ContentPresenter.RenderTransform>
+                                    <TranslateTransform x:Name="Nudge" X="0" />
+                                </ContentPresenter.RenderTransform>
+                            </ContentPresenter>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background"
-                                        Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverBg" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15" />
+                                            <DoubleAnimation Storyboard.TargetName="Nudge" Storyboard.TargetProperty="X" To="3" Duration="0:0:0.18">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="HoverBg" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2" />
+                                            <DoubleAnimation Storyboard.TargetName="Nudge" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.2">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
-                                <Setter TargetName="Bd" Property="Background"
-                                        Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                                <Setter Property="Foreground" Value="White" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="SelBg" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                                <DataTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="SelBg" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.ExitActions>
                             </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -212,9 +251,45 @@
 
             <!-- ==================== Contenu ==================== -->
             <Grid Grid.Column="1">
-                <ContentControl Content="{Binding CurrentPage}"
+                <ContentControl Content="{Binding CurrentPage}" h:Anim.PageTransition="True"
                                 HorizontalContentAlignment="Stretch"
                                 VerticalContentAlignment="Stretch" />
+
+                <!-- ==================== Transferts en cours (file fermée) ==================== -->
+                <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="16,0,0,16"
+                        Cursor="Hand" ToolTip="Afficher la file des transferts"
+                        Command="{Binding OpenTransfersCommand}"
+                        h:Anim.HoverScale="1.02"
+                        h:Anim.FadeVisible="{Binding ShowTransferIndicator}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border CornerRadius="10" Padding="12,8" Width="250"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.22" />
+                                </Border.Effect>
+                                <ContentPresenter />
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <StackPanel>
+                        <StackPanel Visibility="{Binding Files.HasActiveUploads, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource GlyphText}" Text="&#xE898;" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Files.UploadSummaryText}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <ProgressBar Height="3" Margin="0,4,0,0" Minimum="0" Maximum="100" Value="{Binding Files.UploadSummaryPercent, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,6,0,0" Visibility="{Binding Files.HasActiveDownloads, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource GlyphText}" Text="&#xE896;" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Files.DownloadSummaryText}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <ProgressBar Height="3" Margin="0,4,0,0" Minimum="0" Maximum="100" Value="{Binding Files.DownloadSummaryPercent, Mode=OneWay}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Button>
 
                 <!-- ==================== Bandeau de mise à jour ==================== -->
                 <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,20"

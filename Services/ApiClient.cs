@@ -286,6 +286,42 @@ public sealed class ApiClient
         await CopyWithProgressAsync(src, dst, total, progress, ct);
     }
 
+    /// <summary>
+    /// Téléchargement qui REPREND un fichier partiel existant (après une pause ou une coupure) :
+    /// demande seulement la suite au serveur (en-tête Range). Repart de zéro si le serveur renvoie tout.
+    /// </summary>
+    public async Task DownloadResumableAsync(string path, string localFile, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        long existing = File.Exists(localFile) ? new FileInfo(localFile).Length : 0;
+        using var req = Request(HttpMethod.Get, $"/api/download?path={Enc(path)}");
+        if (existing > 0) req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+        using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (existing > 0 && res.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+        {
+            progress?.Report(100); // déjà complet
+            return;
+        }
+        await EnsureOkAsync(res);
+
+        var resumed = existing > 0 && res.StatusCode == HttpStatusCode.PartialContent;
+        if (!resumed) existing = 0;
+        var length = res.Content.Headers.ContentLength ?? -1;
+        var total = length >= 0 ? existing + length : -1;
+
+        await using var src = await res.Content.ReadAsStreamAsync(ct);
+        await using var dst = new FileStream(localFile, resumed ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None);
+        var buffer = new byte[81920];
+        long done = existing;
+        int read;
+        while ((read = await src.ReadAsync(buffer, ct)) > 0)
+        {
+            await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+            done += read;
+            if (total > 0) progress?.Report(done * 100.0 / total);
+        }
+        if (total <= 0) progress?.Report(100);
+    }
+
     public async Task UploadFileAsync(string dirPath, string name, string localFile,
         IProgress<double>? progress = null, long? mtimeUnix = null, CancellationToken ct = default)
     {

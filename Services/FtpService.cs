@@ -115,6 +115,11 @@ public sealed class FtpService
         return true;
     }
 
+    /// <summary>Téléchargement qui reprend un fichier partiel (pause / coupure).</summary>
+    public Task DownloadResumableAsync(string remotePath, string localPath,
+        IProgress<double>? progress = null, CancellationToken ct = default) =>
+        _api.DownloadResumableAsync(FtpPathUtil.Normalize(remotePath), localPath, progress, ct);
+
     private static DateTime ParseModified(string? iso)
     {
         if (string.IsNullOrEmpty(iso)) return default;

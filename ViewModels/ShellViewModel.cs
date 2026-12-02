@@ -34,6 +34,11 @@ public sealed partial class ShellViewModel : ObservableObject
         Shares = new SharesViewModel(services.Database, services.Notifications, services.Session, services.Config, services.Dialogs);
         Sync = new SyncViewModel(services.Api, services.Sync, services.Ftp, services.Config, services.Dialogs, services.Notifications);
         Trash = new TrashViewModel(services.Api, services.Notifications, services.Dialogs, services.Session);
+        Files.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(FilesViewModel.HasActiveTransfers) or nameof(FilesViewModel.IsQueueOpen))
+                OnPropertyChanged(nameof(ShowTransferIndicator));
+        };
         Trash.ItemRestored += () => _ = Files.RefreshCommand.ExecuteAsync(null);
         services.Api.RouteChanged += () => App.Dispatch(() =>
         {
@@ -125,8 +130,23 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsFilesActive => ReferenceEquals(CurrentPage, Files);
 
+    /// <summary>
+    /// Indicateur compact des transferts (coin inférieur gauche) : visible quand un transfert tourne
+    /// et que la file n'est pas sous les yeux (fermée, ou autre onglet affiché).
+    /// </summary>
+    public bool ShowTransferIndicator => Files.HasActiveTransfers && (!IsFilesActive || !Files.IsQueueOpen);
+
+    /// <summary>Clic sur l'indicateur : retour à « Mes fichiers » avec la file ouverte.</summary>
+    public RelayCommand OpenTransfersCommand => _openTransfersCommand ??= new RelayCommand(() =>
+    {
+        CurrentPage = Files;
+        Files.IsQueueOpen = true;
+    });
+    private RelayCommand? _openTransfersCommand;
+
     partial void OnCurrentPageChanged(ObservableObject value)
     {
+        OnPropertyChanged(nameof(ShowTransferIndicator));
         if (!ReferenceEquals(value, Files)) Files.CancelSearch();
     }
     public bool IsAdminActive => Admin is not null && ReferenceEquals(CurrentPage, Admin);

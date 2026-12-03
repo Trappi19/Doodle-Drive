@@ -29,6 +29,16 @@ public partial class App : Application
     /// <summary>Exécute une action sur le thread UI (utilisé depuis les tâches de fond).</summary>
     public static void Dispatch(Action action) => Current?.Dispatcher.Invoke(action);
 
+    /// <summary>
+    /// Quitte vraiment l'application (comme « Quitter » de l'icône près de l'horloge) : sans ça,
+    /// fermer la fenêtre la ferait seulement passer en tâche de fond pendant l'installation.
+    /// </summary>
+    public static void RequestExit() => Dispatch(() =>
+    {
+        if (Current is App app) app._exitRequested = true;
+        Current?.Shutdown();
+    });
+
     /// <summary>Positionne la fenêtre active comme propriétaire d'une boîte de dialogue.</summary>
     public static void SetOwner(Window window)
     {

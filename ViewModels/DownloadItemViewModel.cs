@@ -49,6 +49,8 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     private DownloadStatus _status = DownloadStatus.Pending;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIndeterminate))]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
     private double _progress;
 
     [ObservableProperty]
@@ -65,8 +67,8 @@ public sealed partial class DownloadItemViewModel : ObservableObject
     public string StatusText => Status switch
     {
         DownloadStatus.Pending => "En attente",
-        DownloadStatus.Downloading => "Téléchargement…",
-        DownloadStatus.Paused => "En pause",
+        DownloadStatus.Downloading => Progress > 0 ? $"{TransferText.Percent(Progress, Size)}" : "Téléchargement…",
+        DownloadStatus.Paused => Progress > 0 ? $"En pause · {Progress:0} %" : "En pause",
         DownloadStatus.Completed => "Terminé",
         DownloadStatus.Failed => ErrorMessage is null ? "Échec" : $"Échec : {ErrorMessage}",
         DownloadStatus.Canceled => "Annulé",
@@ -92,4 +94,16 @@ public sealed class DownloadGroup(string finalPath, bool isDirectory)
     public bool IsFinished => Items.All(i => !i.IsActive);
     public bool HasFailures => Items.Any(i => i.Status is DownloadStatus.Failed or DownloadStatus.Canceled);
     public bool AllCanceled => Items.Count > 0 && Items.All(i => i.Status == DownloadStatus.Canceled);
+}
+
+/// <summary>Texte de progression commun aux envois et téléchargements : « 42 % · 12,3 Mo / 29 Mo ».</summary>
+public static class TransferText
+{
+    public static string Percent(double progress, long size)
+    {
+        var pct = Math.Clamp(progress, 0, 100);
+        if (size <= 0) return $"{pct:0} %";
+        var done = (long)(size * pct / 100.0);
+        return $"{pct:0} % · {FileEntryViewModel.FormatSize(done)} / {FileEntryViewModel.FormatSize(size)}";
+    }
 }

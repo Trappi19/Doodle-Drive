@@ -16,7 +16,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
         Files = new FilesViewModel(services.Database, services.Ftp, services.Thumbnails,
             services.Dialogs, services.Notifications, services.Session, services.Config);
-        Settings = new SettingsViewModel(services.Config, services.Notifications, services.Session, services.Dialogs, services.Api);
+        Settings = new SettingsViewModel(services.Config, services.Notifications, services.Session, services.Dialogs, services.Api, services.Update);
         services.Session.Changed += () => App.Dispatch(() =>
         {
             OnPropertyChanged(nameof(UserName));
@@ -274,16 +274,18 @@ public sealed partial class ShellViewModel : ObservableObject
         }
     }
 
-    private bool _updateFlowRunning;
-
     /// <summary>
     /// Vérifie s'il existe une nouvelle version ; si oui, propose de l'installer en un clic.
     /// <paramref name="manual"/> = déclenché depuis les Paramètres (on notifie « à jour » / les erreurs).
     /// </summary>
     private async Task RunUpdateFlowAsync(bool manual)
     {
-        if (_updateFlowRunning) return;
-        _updateFlowRunning = true;
+        if (!_services.Update.TryBegin())
+        {
+            if (manual) _services.Notifications.Info("Mise à jour en cours",
+                _services.Update.IsInstalling ? "L'installation est lancée, l'application va redémarrer." : "Une mise à jour est déjà en cours.");
+            return;
+        }
         try
         {
             UpdateAvailable? upd;
@@ -315,6 +317,7 @@ public sealed partial class ShellViewModel : ObservableObject
             IsUpdating = true;
             UpdateIndeterminate = true;
             UpdateStatus = "Téléchargement de la mise à jour…";
+            _services.Update.SetPhase("Téléchargement en cours…");
             string setup;
             try
             {
@@ -330,11 +333,11 @@ public sealed partial class ShellViewModel : ObservableObject
 
             UpdateIndeterminate = true;
             UpdateStatus = "Installation… l'application va redémarrer.";
-            _services.Update.InstallAndRestart(setup); // lance l'installeur puis ferme l'app
+            _services.Update.InstallAndRestart(setup); // lance l'installeur puis ferme l'app (créneau gardé)
         }
         finally
         {
-            _updateFlowRunning = false;
+            _services.Update.End(); // sans effet une fois l'installation lancée
         }
     }
 

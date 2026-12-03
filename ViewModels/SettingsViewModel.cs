@@ -17,11 +17,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly Session _session;
     private readonly DialogService _dialogs;
     private readonly ApiClient _api;
+    private readonly UpdateService _update;
 
     public SettingsViewModel(AppConfigService configService, NotificationService notify,
-        Session session, DialogService dialogs, ApiClient api)
+        Session session, DialogService dialogs, ApiClient api, UpdateService update)
     {
         _api = api;
+        _update = update;
         _configService = configService;
         _notify = notify;
         _session = session;
@@ -36,7 +38,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         SaveCommand = new RelayCommand(Save);
         ResetConnectionCommand = new RelayCommand(ResetConnection);
-        CheckUpdatesCommand = new RelayCommand(() => CheckUpdatesRequested?.Invoke());
+        CheckUpdatesCommand = new RelayCommand(() => CheckUpdatesRequested?.Invoke(), () => !_update.IsBusy);
+        _update.BusyChanged += () => App.Dispatch(() =>
+        {
+            CheckUpdatesCommand.NotifyCanExecuteChanged();
+            OnPropertyChanged(nameof(CheckUpdatesText));
+        });
         CopyWebDavCommand = new RelayCommand(CopyWebDav);
         ChangeAvatarCommand = new AsyncRelayCommand(ChangeAvatarAsync);
         RemoveAvatarCommand = new AsyncRelayCommand(RemoveAvatarAsync, () => _session.Avatar is not null);
@@ -65,6 +72,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     public RelayCommand SaveCommand { get; }
     public RelayCommand ResetConnectionCommand { get; }
     public RelayCommand CheckUpdatesCommand { get; }
+
+    /// <summary>Libellé du bouton : indique quand une mise à jour est déjà en cours (bouton grisé).</summary>
+    public string CheckUpdatesText => _update.IsInstalling ? "Installation en cours…"
+        : _update.IsBusy ? _update.Phase : "Rechercher des mises à jour";
     public RelayCommand CopyWebDavCommand { get; }
 
     // ----- Mon compte -----

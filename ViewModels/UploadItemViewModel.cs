@@ -47,6 +47,7 @@ public sealed partial class UploadItemViewModel : ObservableObject
     private UploadStatus _status = UploadStatus.Pending;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
     private double _progress;
 
     [ObservableProperty]
@@ -64,8 +65,8 @@ public sealed partial class UploadItemViewModel : ObservableObject
     public string StatusText => Status switch
     {
         UploadStatus.Pending => "En attente",
-        UploadStatus.Uploading => "Envoi…",
-        UploadStatus.Paused => "En pause",
+        UploadStatus.Uploading => Progress > 0 ? TransferText.Percent(Progress, Size) : "Envoi…",
+        UploadStatus.Paused => Progress > 0 ? $"En pause · {Progress:0} %" : "En pause",
         UploadStatus.Completed => "Terminé",
         UploadStatus.Failed => ErrorMessage is null ? "Échec" : $"Échec : {ErrorMessage}",
         UploadStatus.Canceled => "Annulé",

@@ -18,6 +18,47 @@ public sealed class UpdateService
 
     public UpdateService(ApiClient api) => _api = api;
 
+    // ---------- État global (unique pour toute l'app) ----------
+    // Empêche de relancer une vérification pendant qu'une autre, un téléchargement ou une
+    // installation est en cours (sinon : mise à jour re-proposée puis plantage, l'installeur
+    // étant écrasé pendant qu'il tourne).
+    private int _busy;
+
+    /// <summary>Vérification, téléchargement ou installation en cours.</summary>
+    public bool IsBusy => Volatile.Read(ref _busy) != 0;
+
+    /// <summary>Installation lancée : l'app va se fermer, plus rien ne doit être relancé.</summary>
+    public bool IsInstalling { get; private set; }
+
+    /// <summary>Étape en cours, affichée sur le bouton grisé (« Vérification… », « Téléchargement en cours… »).</summary>
+    public string Phase { get; private set; } = string.Empty;
+
+    public void SetPhase(string phase)
+    {
+        Phase = phase;
+        BusyChanged?.Invoke();
+    }
+
+    /// <summary>Levé quand <see cref="IsBusy"/> change (pour griser le bouton des Paramètres).</summary>
+    public event Action? BusyChanged;
+
+    /// <summary>Réserve le « créneau » de mise à jour. Faux si une mise à jour est déjà en cours.</summary>
+    public bool TryBegin()
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return false;
+        Phase = "Vérification…";
+        BusyChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Libère le créneau (vérification sans suite, refus, échec). Jamais après le lancement de l'installeur.</summary>
+    public void End()
+    {
+        if (IsInstalling) return;
+        Volatile.Write(ref _busy, 0);
+        BusyChanged?.Invoke();
+    }
+
     /// <summary>Version de l'assembly courant (issue de &lt;Version&gt; dans le .csproj).</summary>
     public static Version CurrentVersion =>
         Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0, 0);
@@ -63,12 +104,14 @@ public sealed class UpdateService
     /// <summary>Lance l'installeur en silencieux (il ferme puis relance l'app) et quitte l'application.</summary>
     public void InstallAndRestart(string setupPath)
     {
+        IsInstalling = true; // le créneau reste pris jusqu'à la fermeture de l'app
+        BusyChanged?.Invoke();
         Process.Start(new ProcessStartInfo(setupPath)
         {
             UseShellExecute = true,
             Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
         });
-        System.Windows.Application.Current.Shutdown();
+        App.RequestExit();
     }
 
     // Compare uniquement Majeur.Mineur.Build (on ignore Revision, source de pièges).

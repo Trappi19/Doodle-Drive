@@ -72,7 +72,7 @@ public sealed partial class PermissionsDialogViewModel : ObservableObject
             foreach (var (user, level) in perms)
                 Permissions.Add(new PermissionRow(user, level));
 
-            var allUsers = await _db.GetAllUsersAsync();
+            var allUsers = await _db.GetShareableUsersAsync();
             RefreshAddableUsers(allUsers);
         }
         catch (Exception ex)
@@ -89,6 +89,7 @@ public sealed partial class PermissionsDialogViewModel : ObservableObject
     {
         var taken = Permissions.Select(p => p.User.Id).ToHashSet();
         taken.Add(_folder.OwnerId);
+        taken.Add(_session.UserId); // on ne se partage pas un dossier à soi-même
 
         AddableUsers.Clear();
         foreach (var u in allUsers.Where(u => !taken.Contains(u.Id)).OrderBy(u => u.Username))

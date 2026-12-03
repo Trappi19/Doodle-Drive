@@ -124,6 +124,10 @@ public sealed class DatabaseService
     public Task DeleteSyncFolderAsync(int id, CancellationToken ct = default) => _api.DeleteSyncFolderAsync(id, ct);
 
     // ---------- Mappings ----------
+    /// <summary>Comptes avec qui on peut partager un dossier (marche aussi pour un non-admin).</summary>
+    public async Task<IReadOnlyList<User>> GetShareableUsersAsync(CancellationToken ct = default) =>
+        (await _api.GetUserDirectoryAsync(ct)).Select(u => new User { Id = u.Id, Username = u.Username }).ToList();
+
     private static User ToUser(ApiAdminUser u) => new()
     {
         Id = u.Id, Username = u.Username, CreatedAt = u.CreatedAt, DefaultPath = u.DefaultPath,

@@ -64,6 +64,7 @@ public sealed partial class FilesViewModel : ObservableObject
         OpenEntryCommand = new AsyncRelayCommand<FileEntryViewModel?>(OpenEntryAsync);
         NewFolderCommand = new AsyncRelayCommand(NewFolderAsync, () => CanWriteCurrent && !IsBusy);
         RenameCommand = new AsyncRelayCommand<FileEntryViewModel?>(RenameAsync);
+        RenameSelectedCommand = new AsyncRelayCommand(() => SelectedEntries.Count == 1 ? RenameAsync(SelectedEntries[0]) : Task.CompletedTask);
         DeleteSelectedCommand = new AsyncRelayCommand(DeleteSelectedAsync, () => HasSelection && CanWriteCurrent);
         DownloadSelectedCommand = new AsyncRelayCommand(DownloadSelectedAsync, () => HasSelection && CanReadCurrent);
         UploadFilesCommand = new AsyncRelayCommand(UploadFilesAsync, () => CanWriteCurrent && !IsBusy);
@@ -162,6 +163,9 @@ public sealed partial class FilesViewModel : ObservableObject
     public AsyncRelayCommand<FileEntryViewModel?> OpenEntryCommand { get; }
     public AsyncRelayCommand NewFolderCommand { get; }
     public AsyncRelayCommand<FileEntryViewModel?> RenameCommand { get; }
+
+    /// <summary>F2 : renomme l'élément sélectionné (un seul).</summary>
+    public AsyncRelayCommand RenameSelectedCommand { get; }
     public AsyncRelayCommand DeleteSelectedCommand { get; }
     public AsyncRelayCommand DownloadSelectedCommand { get; }
     public AsyncRelayCommand UploadFilesCommand { get; }
@@ -643,8 +647,8 @@ public sealed partial class FilesViewModel : ObservableObject
 
     private Task UpdateManageStateAsync(string path)
     {
-        // En mode API, seul un admin gère les accès (l'endpoint permissions est admin-only).
-        CanManageCurrent = _session.IsAdmin;
+        // Gérer les accès : admin partout, sinon le propriétaire de l'espace (son home et tout ce qu'il contient).
+        CanManageCurrent = _session.IsAdmin || AccessForPath(path) == FolderAccessLevel.Owner;
         ManageAccessCommand.NotifyCanExecuteChanged();
         return Task.CompletedTask;
     }
@@ -1603,12 +1607,8 @@ public sealed partial class FilesViewModel : ObservableObject
         var folder = await EnsureManageableFolderAsync(path);
         if (folder is null)
         {
-            _notify.Warning("Partage indisponible", "Ce dossier n'est pas enregistré comme dossier partageable.");
-            return;
-        }
-        if (!_session.IsAdmin && folder.OwnerId != _session.UserId)
-        {
-            _notify.Warning("Partage refusé", "Seul le propriétaire (ou un admin) peut gérer les accès.");
+            _notify.Warning("Gestion des accès impossible",
+                "Vous ne pouvez gérer les accès que des dossiers de votre espace (votre dossier personnel et ce qu'il contient).");
             return;
         }
 
@@ -1624,8 +1624,8 @@ public sealed partial class FilesViewModel : ObservableObject
 
     private async Task<Folder?> EnsureManageableFolderAsync(string path)
     {
-        // La gestion des accès est réservée aux admins (l'API attribue un dossier à un user).
-        if (!_session.IsAdmin) return null;
+        // Admin : partout. Utilisateur : uniquement dans son espace (niveau « Propriétaire »).
+        if (!_session.IsAdmin && AccessForPath(path) != FolderAccessLevel.Owner) return null;
 
         var folder = await _db.GetFolderByPathAsync(path);
         if (folder is not null) return folder;

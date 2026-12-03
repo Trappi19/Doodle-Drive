@@ -56,6 +56,9 @@
             <DataTemplate DataType="{x:Type vm:SharesViewModel}">
                 <views:SharesView />
             </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:SharedWithMeViewModel}">
+                <views:SharedWithMeView />
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:TrashViewModel}">
                 <views:TrashView />
             </DataTemplate>

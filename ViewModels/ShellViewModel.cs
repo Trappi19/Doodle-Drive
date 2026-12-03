@@ -34,6 +34,8 @@ public sealed partial class ShellViewModel : ObservableObject
         Shares = new SharesViewModel(services.Database, services.Notifications, services.Session, services.Config, services.Dialogs);
         Sync = new SyncViewModel(services.Api, services.Sync, services.Ftp, services.Config, services.Dialogs, services.Notifications);
         Trash = new TrashViewModel(services.Api, services.Notifications, services.Dialogs, services.Session);
+        SharedWithMe = new SharedWithMeViewModel(services.Api, services.Notifications);
+        SharedWithMe.OpenRequested += path => _ = OpenSharedFolderAsync(path);
         Files.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(FilesViewModel.HasActiveTransfers) or nameof(FilesViewModel.IsQueueOpen))
@@ -55,6 +57,7 @@ public sealed partial class ShellViewModel : ObservableObject
         NavigateSharesCommand = new AsyncRelayCommand(GoSharesAsync);
         NavigateSyncCommand = new AsyncRelayCommand(GoSyncAsync);
         NavigateTrashCommand = new AsyncRelayCommand(GoTrashAsync);
+        NavigateSharedWithMeCommand = new AsyncRelayCommand(GoSharedWithMeAsync);
         NavigateSettingsCommand = new RelayCommand(GoSettings);
         SignOutCommand = new RelayCommand(() => SignedOut?.Invoke());
         DismissToastCommand = new RelayCommand<Toast?>(t => { if (t is not null) services.Notifications.Dismiss(t); });
@@ -81,6 +84,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public SharesViewModel Shares { get; }
     public SyncViewModel Sync { get; }
     public TrashViewModel Trash { get; }
+    public SharedWithMeViewModel SharedWithMe { get; }
 
     // ----- Barre latérale : espace disque du serveur + itinéraire réseau -----
     public System.Collections.ObjectModel.ObservableCollection<StorageVolumeViewModel> Volumes { get; } = new();
@@ -114,6 +118,7 @@ public sealed partial class ShellViewModel : ObservableObject
             case SharesViewModel sh: await sh.LoadAsync(); break;
             case SyncViewModel sy: if (sy.RefreshCommand.CanExecute(null)) await sy.RefreshCommand.ExecuteAsync(null); break;
             case TrashViewModel t: await t.LoadAsync(); break;
+            case SharedWithMeViewModel sw: await sw.LoadAsync(); break;
             case AdminViewModel a: await a.LoadAsync(); break;
         }
         _ = RefreshStorageAsync();
@@ -125,6 +130,7 @@ public sealed partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsSharesActive))]
     [NotifyPropertyChangedFor(nameof(IsSyncActive))]
     [NotifyPropertyChangedFor(nameof(IsTrashActive))]
+    [NotifyPropertyChangedFor(nameof(IsSharedWithMeActive))]
     [NotifyPropertyChangedFor(nameof(IsSettingsActive))]
     private ObservableObject _currentPage;
 
@@ -153,6 +159,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsSharesActive => ReferenceEquals(CurrentPage, Shares);
     public bool IsSyncActive => ReferenceEquals(CurrentPage, Sync);
     public bool IsTrashActive => ReferenceEquals(CurrentPage, Trash);
+    public bool IsSharedWithMeActive => ReferenceEquals(CurrentPage, SharedWithMe);
     public bool IsSettingsActive => ReferenceEquals(CurrentPage, Settings);
 
     public AsyncRelayCommand NavigateFilesCommand { get; }
@@ -160,6 +167,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public AsyncRelayCommand NavigateSharesCommand { get; }
     public AsyncRelayCommand NavigateSyncCommand { get; }
     public AsyncRelayCommand NavigateTrashCommand { get; }
+    public AsyncRelayCommand NavigateSharedWithMeCommand { get; }
     public RelayCommand NavigateSettingsCommand { get; }
     public RelayCommand SignOutCommand { get; }
     public RelayCommand<Toast?> DismissToastCommand { get; }
@@ -381,6 +389,19 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             await Sync.LoadAsync(); // le préchargement avait échoué : on retente
         }
+    }
+
+    private async Task GoSharedWithMeAsync()
+    {
+        CurrentPage = SharedWithMe;
+        await SharedWithMe.LoadAsync();
+    }
+
+    /// <summary>« Ouvrir » un dossier partagé : bascule sur « Mes fichiers » et y navigue.</summary>
+    private async Task OpenSharedFolderAsync(string path)
+    {
+        await GoFilesAsync();
+        await Files.NavigateToCommand.ExecuteAsync(path);
     }
 
     private async Task GoTrashAsync()

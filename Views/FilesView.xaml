@@ -41,7 +41,7 @@
             <MenuItem Header="Coller" InputGestureText="Ctrl+V"
                       Command="{Binding PlacementTarget.Tag.PasteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
             <Separator />
-            <MenuItem Header="Renommer"
+            <MenuItem Header="Renommer" InputGestureText="F2"
                       Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                       CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
             <MenuItem Header="Supprimer"
@@ -322,6 +322,7 @@
                                  ItemTemplate="{StaticResource GridItemTemplate}"
                                  Visibility="{Binding IsGridView, Converter={StaticResource BoolToVis}}">
                             <ListBox.InputBindings>
+                                <KeyBinding Key="F2" Command="{Binding RenameSelectedCommand}" />
                                 <KeyBinding Key="X" Modifiers="Control" Command="{Binding CutCommand}" />
                                 <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyCommand}" />
                                 <KeyBinding Key="V" Modifiers="Control" Command="{Binding PasteCommand}" />
@@ -358,6 +359,7 @@
                                   DragOver="Items_OnDragOver" Drop="Items_OnDrop"
                                   Visibility="{Binding IsGridView, Converter={StaticResource InverseBoolToVis}}">
                             <ui:ListView.InputBindings>
+                                <KeyBinding Key="F2" Command="{Binding RenameSelectedCommand}" />
                                 <KeyBinding Key="X" Modifiers="Control" Command="{Binding CutCommand}" />
                                 <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyCommand}" />
                                 <KeyBinding Key="V" Modifiers="Control" Command="{Binding PasteCommand}" />

@@ -37,6 +37,8 @@ public sealed record ApiSearchResult(string Path, bool Truncated, List<ApiSearch
 public sealed record ApiVolume(string Name, string Path, long Total, long Free);
 public sealed record ApiStorage(List<ApiVolume> Volumes);
 public sealed record ApiRoute(string? Direct);
+public sealed record ApiUserRef(int Id, string Username);
+public sealed record ApiSharedFolder(int Id, string Name, string FtpPath, string Permission, string? SharedBy);
 public sealed record ApiShareCreated(string Token, string Path);
 public sealed record ApiUpdateInfo(string Version, string? Notes, string? Sha256);
 public sealed record ApiIdResult(int Id);
@@ -515,6 +517,14 @@ public sealed class ApiClient
         SendJsonAsync<List<ApiFolder>>(HttpMethod.Get, "/api/admin/folders", ct: ct);
 
     // ---------- Permissions ----------
+    /// <summary>Dossiers que d'autres m'ont partagés.</summary>
+    public Task<List<ApiSharedFolder>> GetSharedWithMeAsync(CancellationToken ct = default) =>
+        SendJsonAsync<List<ApiSharedFolder>>(HttpMethod.Get, "/api/shared-with-me", ct: ct);
+
+    /// <summary>Annuaire des comptes (id + identifiant), accessible à tous : choisir avec qui partager.</summary>
+    public Task<List<ApiUserRef>> GetUserDirectoryAsync(CancellationToken ct = default) =>
+        SendJsonAsync<List<ApiUserRef>>(HttpMethod.Get, "/api/users", ct: ct);
+
     public Task<ApiPermissions> GetPermissionsAsync(string path, CancellationToken ct = default) =>
         SendJsonAsync<ApiPermissions>(HttpMethod.Get, $"/api/permissions?path={Enc(path)}", ct: ct);
 
